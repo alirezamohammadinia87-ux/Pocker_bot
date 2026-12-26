@@ -20,6 +20,26 @@ const HAND_NAMES = {
   4:'استریت', 5:'فلاش', 6:'فول‌هاوس', 7:'چهارتایی', 8:'استریت فلاش'
 };
 
+const RULES_TEXT =
+  `📜 <b>قوانین پوکر (Texas Hold'em)</b>\n\n`+
+  `• هر بازیکن ۱۰۰۰ سکه دارد و ۲ کارت خصوصی می‌گیرد.\n`+
+  `• ۵ کارت روی زمین پخش می‌شود (فلاپ، ترن، ریور).\n`+
+  `• بلایند کوچک: ۱۰ — بلایند بزرگ: ۲۰.\n`+
+  `• در نوبتت می‌توانی: فولد، چک، کال، رِیز یا ال‌این کنی.\n`+
+  `• برای رِیز از دکمه‌های ➖/➕ استفاده کن و در آخر ✅ تأیید را بزن.\n`+
+  `• یا در گروه بنویس: /raise 150\n\n`+
+  `🏆 <b>رتبهٔ دست‌ها (از قوی به ضعیف):</b>\n`+
+  `1️⃣ استریت فلاش\n`+
+  `2️⃣ چهارتایی\n`+
+  `3️⃣ فول‌هاوس\n`+
+  `4️⃣ فلاش\n`+
+  `5️⃣ استریت\n`+
+  `6️⃣ سه‌تایی\n`+
+  `7️⃣ دو جفت\n`+
+  `8️⃣ یک جفت\n`+
+  `9️⃣ کارت بالا\n\n`+
+  `💡 دستورات گروه: /newgame /join /deal /cards /table /raise /rules /endgame /leave`;
+
 function esc(s){
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
@@ -133,64 +153,62 @@ function tableText(game){
   if(game.currentBet>0) L.push(`🎯 شرط فعلی: <b>${game.currentBet}</b>`);
 
   const cur = game.players[game.currentPlayerIndex];
-  if(cur && cur.raiseDraft != null){
-    L.push(`📈 در حال تنظیم شرط: <b>${cur.raiseDraft}</b>`);
+  const minRaiseTotal = cur ? Math.max(game.currentBet + game.minRaise, game.bigBlind) : 0;
+  if(cur && (game.phase==='preflop'||game.phase==='flop'||game.phase==='turn'||game.phase==='river')){
+    const draft = cur.raiseDraft != null ? cur.raiseDraft : minRaiseTotal;
+    L.push(`📈 شرط پیشنهادی رِیز: <b>${draft}</b>`);
   }
+
   if(game.communityCards.length){
     L.push(`\n🃏 زمین: <b>${handStr(game.communityCards)}</b>`);
   }
   return L.join('\n');
 }
 
+/* ---------- کیبورد یکپارچه (همه دکمه‌ها با هم) ---------- */
 function actionKeyboard(game){
   const p = game.players[game.currentPlayerIndex];
-  if(!p || p.folded || p.allIn) return null;
+  if(!p || p.folded || p.allIn || ['waiting','showdown','ended'].includes(game.phase)) return null;
 
   const toCall = Math.max(0, game.currentBet - p.bet);
   const minRaiseTotal = Math.max(game.currentBet + game.minRaise, game.bigBlind);
   const maxRaiseTotal = p.bet + p.chips;
+  const draft = p.raiseDraft != null
+    ? p.raiseDraft
+    : Math.min(maxRaiseTotal, minRaiseTotal);
 
-  // پنل تنظیم شرط
-  if(p.raiseDraft != null){
-    return Markup.inlineKeyboard([
-      [
-        Markup.button.callback('➖ ۱۰', 'adj:-10'),
-        Markup.button.callback('➕ ۱۰', 'adj:10')
-      ],
-      [
-        Markup.button.callback('➖ ۵۰', 'adj:-50'),
-        Markup.button.callback('➕ ۵۰', 'adj:50')
-      ],
-      [
-        Markup.button.callback(`✅ تأیید شرط (${p.raiseDraft})`, 'confirm_raise')
-      ],
-      [
-        Markup.button.callback('🔙 لغو', 'cancel_raise')
-      ]
-    ]);
-  }
-
-  const buttons = [];
   const row1 = [Markup.button.callback('❌ فولد', 'fold')];
 
-  if(toCall>0){
+  if(toCall > 0){
     const callAmt = Math.min(toCall, p.chips);
     row1.push(Markup.button.callback(`💰 کال ${callAmt}`, 'call'));
   } else {
     row1.push(Markup.button.callback('✓ چک', 'check'));
   }
-  buttons.push(row1);
 
-  const row2 = [];
-  if(p.chips > toCall && minRaiseTotal <= maxRaiseTotal){
-    row2.push(Markup.button.callback('📈 رِیز', 'open_raise'));
-  }
   if(p.chips > 0){
-    row2.push(Markup.button.callback(`💥 ال‌این (${maxRaiseTotal})`, 'allin'));
+    row1.push(Markup.button.callback('💥 ال‌این', 'allin'));
   }
-  if(row2.length) buttons.push(row2);
 
-  return Markup.inlineKeyboard(buttons);
+  const rows = [row1];
+
+  // دکمه‌های کم/زیاد کردن شرط (همیشه در دسترس)
+  if(minRaiseTotal <= maxRaiseTotal && p.chips > toCall){
+    rows.push([
+      Markup.button.callback('➖ ۱۰', 'adj:-10'),
+      Markup.button.callback('➖ ۵۰', 'adj:-50'),
+      Markup.button.callback('➕ ۵۰', 'adj:50'),
+      Markup.button.callback('➕ ۱۰', 'adj:10')
+    ]);
+    rows.push([
+      Markup.button.callback(`✅ تأیید رِیز (${draft})`, 'confirm_raise'),
+      Markup.button.callback('🔙 لغو شرط', 'cancel_raise')
+    ]);
+  }
+
+  rows.push([Markup.button.callback('📜 قوانین', 'show_rules')]);
+
+  return Markup.inlineKeyboard(rows);
 }
 
 async function editMain(game, text, kb){
@@ -230,20 +248,21 @@ bot.start(ctx => {
       `۲. در گروه /newgame بزن\n`+
       `۳. بقیه /join بزنند\n`+
       `۴. میزبان /deal بزند تا دست شروع شود\n\n`+
-      `<b>دستورات گروه:</b>\n`+
-      `/newgame — ساخت بازی (میزبان)\n`+
-      `/join — پیوستن\n`+
-      `/deal — شروع دست (میزبان)\n`+
-      `/cards — دیدن کارت‌های خودت (خصوصی)\n`+
-      `/table — نمایش وضعیت میز\n`+
-      `/raise 150 — رِیز با عدد دلخواه\n`+
-      `/endgame — پایان بازی (میزبان)\n`+
-      `/leave — خروج (قبل از شروع)`,
+      `📜 برای دیدن قوانین کامل /rules بزن.`,
       { parse_mode:'HTML' }
     );
   } else {
-    ctx.reply('برای پیوستن /join بزنید. برای شروع، میزبان /deal بزند.');
+    ctx.reply('برای پیوستن /join بزنید. برای شروع، میزبان /deal بزند. برای قوانین /rules بزنید.');
   }
+});
+
+bot.command('rules', ctx => {
+  ctx.reply(RULES_TEXT, { parse_mode:'HTML' });
+});
+
+bot.action('show_rules', async ctx => {
+  await ctx.answerCbQuery();
+  await ctx.reply(RULES_TEXT, { parse_mode:'HTML' });
 });
 
 bot.command('newgame', ctx => {
@@ -369,19 +388,6 @@ bot.command('leave', ctx => {
 });
 
 /* ---------- دکمه‌های شیشه‌ای ---------- */
-bot.action('open_raise', async ctx => {
-  const game = games.get(ctx.chat.id);
-  if(!game) return ctx.answerCbQuery();
-  const p = game.players[game.currentPlayerIndex];
-  if(!p || p.id !== ctx.from.id) return ctx.answerCbQuery('نوبت شما نیست!', {show_alert:true});
-
-  const minRaiseTotal = Math.max(game.currentBet + game.minRaise, game.bigBlind);
-  const maxRaiseTotal = p.bet + p.chips;
-  p.raiseDraft = Math.min(maxRaiseTotal, minRaiseTotal);
-  await ctx.answerCbQuery();
-  updateTableUI(game);
-});
-
 bot.action(/^adj:(-?\d+)$/, async ctx => {
   const game = games.get(ctx.chat.id);
   if(!game) return ctx.answerCbQuery();
@@ -391,7 +397,7 @@ bot.action(/^adj:(-?\d+)$/, async ctx => {
   const delta = parseInt(ctx.match[1]);
   const minRaiseTotal = Math.max(game.currentBet + game.minRaise, game.bigBlind);
   const maxRaiseTotal = p.bet + p.chips;
-  const cur = p.raiseDraft != null ? p.raiseDraft : minRaiseTotal;
+  const cur = p.raiseDraft != null ? p.raiseDraft : Math.min(maxRaiseTotal, minRaiseTotal);
   p.raiseDraft = Math.max(minRaiseTotal, Math.min(maxRaiseTotal, cur + delta));
 
   await ctx.answerCbQuery();
@@ -404,7 +410,7 @@ bot.action('cancel_raise', async ctx => {
   const p = game.players[game.currentPlayerIndex];
   if(!p || p.id !== ctx.from.id) return ctx.answerCbQuery('نوبت شما نیست!', {show_alert:true});
   p.raiseDraft = null;
-  await ctx.answerCbQuery();
+  await ctx.answerCbQuery('شرط لغو شد');
   updateTableUI(game);
 });
 
@@ -429,6 +435,7 @@ bot.action(/^(fold|check|call|allin|confirm_raise)$/, async ctx => {
   else if(action==='check'){
     if(player.bet !== game.currentBet) return;
     player.hasActed = true;
+    player.raiseDraft = null;
   }
   else if(action==='call'){
     const toCall = Math.min(game.currentBet - player.bet, player.chips);
@@ -438,13 +445,16 @@ bot.action(/^(fold|check|call|allin|confirm_raise)$/, async ctx => {
     game.pot += toCall;
     if(player.chips===0) player.allIn = true;
     player.hasActed = true;
+    player.raiseDraft = null;
   }
   else if(action==='confirm_raise'){
-    const amount = player.raiseDraft;
-    player.raiseDraft = null;
-    if(amount == null) return;
     const minRaiseTotal = Math.max(game.currentBet + game.minRaise, game.bigBlind);
-    if(amount < minRaiseTotal || amount > player.bet + player.chips) return;
+    const maxRaiseTotal = player.bet + player.chips;
+    const amount = player.raiseDraft != null
+      ? player.raiseDraft
+      : Math.min(maxRaiseTotal, minRaiseTotal);
+    player.raiseDraft = null;
+    if(amount < minRaiseTotal || amount > maxRaiseTotal) return;
     applyRaise(game, player, amount);
   }
   else if(action==='allin'){
@@ -489,7 +499,6 @@ function applyRaise(game, player, amount){
 }
 
 async function afterAction(game){
-  // اگر فقط یک نفر باقی‌مانده
   const active = game.players.filter(p=>!p.folded);
   if(active.length===1){
     active[0].chips += game.pot;
@@ -501,7 +510,6 @@ async function afterAction(game){
     );
   }
 
-  // بررسی نیاز به اکشن بیشتر
   const needAct = game.players.filter(p=>!p.folded && !p.allIn && (!p.hasActed || p.bet < game.currentBet));
   if(needAct.length===0){
     return advanceStreet(game);
