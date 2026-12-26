@@ -1,0 +1,8 @@
+{
+  "name": "poker-telegram-bot",
+  "version": "1.0.0",
+  "scripts": { "start": "node bot.js" },
+  "dependencies": {
+    "telegraf": "^4.15.0"
+  }
+}
