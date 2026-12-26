@@ -26,7 +26,7 @@ const RULES_TEXT =
   `• ۵ کارت روی زمین پخش می‌شود (فلاپ، ترن، ریور).\n`+
   `• بلایند کوچک: ۱۰ — بلایند بزرگ: ۲۰.\n`+
   `• در نوبتت می‌توانی: فولد، چک، کال، رِیز یا ال‌این کنی.\n`+
-  `• برای رِیز از دکمه‌های ➖/➕ استفاده کن و در آخر ✅ تأیید را بزن.\n`+
+  `• برای کم/زیاد کردن شرط رِیز از دکمه‌های ➖/➕ استفاده کن و در آخر ✅ تأیید را بزن.\n`+
   `• یا در گروه بنویس: /raise 150\n\n`+
   `🏆 <b>رتبهٔ دست‌ها (از قوی به ضعیف):</b>\n`+
   `1️⃣ استریت فلاش\n`+
@@ -153,9 +153,12 @@ function tableText(game){
   if(game.currentBet>0) L.push(`🎯 شرط فعلی: <b>${game.currentBet}</b>`);
 
   const cur = game.players[game.currentPlayerIndex];
-  const minRaiseTotal = cur ? Math.max(game.currentBet + game.minRaise, game.bigBlind) : 0;
-  if(cur && (game.phase==='preflop'||game.phase==='flop'||game.phase==='turn'||game.phase==='river')){
-    const draft = cur.raiseDraft != null ? cur.raiseDraft : minRaiseTotal;
+  if(cur && ['preflop','flop','turn','river'].includes(game.phase)){
+    const minRaiseTotal = Math.max(game.currentBet + game.minRaise, game.bigBlind);
+    const maxRaiseTotal = cur.bet + cur.chips;
+    const draft = cur.raiseDraft != null
+      ? cur.raiseDraft
+      : Math.min(maxRaiseTotal, minRaiseTotal);
     L.push(`📈 شرط پیشنهادی رِیز: <b>${draft}</b>`);
   }
 
@@ -192,7 +195,6 @@ function actionKeyboard(game){
 
   const rows = [row1];
 
-  // دکمه‌های کم/زیاد کردن شرط (همیشه در دسترس)
   if(minRaiseTotal <= maxRaiseTotal && p.chips > toCall){
     rows.push([
       Markup.button.callback('➖ ۱۰', 'adj:-10'),
@@ -212,8 +214,7 @@ function actionKeyboard(game){
 }
 
 async function editMain(game, text, kb){
-  const opts = { parse_mode:'HTML' };
-  if(kb) opts.reply_markup = kb;
+  const opts = { parse_mode:'HTML', ...(kb || {}) };
   try{
     if(game.mainMessageId){
       await bot.telegram.editMessageText(game.chatId, game.mainMessageId, undefined, text, opts);
@@ -222,10 +223,13 @@ async function editMain(game, text, kb){
       game.mainMessageId = m.message_id;
     }
   } catch(e){
+    if(e.description && e.description.includes('message is not modified')) return;
     try{
-      const m = await bot.telegram.sendMessage(game.chatId, text, {parse_mode:'HTML', reply_markup:kb});
+      const m = await bot.telegram.sendMessage(game.chatId, text, opts);
       game.mainMessageId = m.message_id;
-    } catch(_){}
+    } catch(err){
+      console.log('editMain err:', err.message);
+    }
   }
 }
 
