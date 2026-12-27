@@ -1,9 +1,9 @@
 const { Telegraf, Markup } = require('telegraf');
 const http = require('http');
 
-const BOT_TOKEN = process.env.BOT_TOKEN || '';
+const BOT_TOKEN = (process.env.BOT_TOKEN || '').trim();
 if (!BOT_TOKEN) {
-  console.error('❌ BOT_TOKEN is missing!');
+  console.error('❌ خطا: متغیر محیطی BOT_TOKEN تنظیم نشده است.');
   process.exit(1);
 }
 
@@ -766,13 +766,15 @@ async function endHand(game, text, winner){
   scheduleNextHand(game);
 }
 
-/* ---------- سرور وب برای Render ---------- */
+/* ---------- سرور وب برای Render (بایند به PORT) ---------- */
 const PORT = process.env.PORT || 3000;
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   res.writeHead(200, {'Content-Type': 'text/plain; charset=utf-8'});
   res.end('Poker Bot is running');
-}).listen(PORT, () => {
-  console.log(`🌐 HTTP server listening on port ${PORT}`);
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`🌐 HTTP server listening on 0.0.0.0:${PORT}`);
 });
 
 /* ---------- راه‌اندازی ربات ---------- */
