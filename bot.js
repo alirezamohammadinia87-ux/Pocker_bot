@@ -1,7 +1,10 @@
 const { Telegraf, Markup } = require('telegraf');
 const http = require('http');
 
-const BOT_TOKEN = (process.env.BOT_TOKEN || '').trim();
+const BOT_TOKEN = (process.env.BOT_TOKEN || '')
+  .trim()
+  .replace(/^(['"])(.*)\1$/, '$2')
+  .trim();
 if (!BOT_TOKEN) {
   console.error('❌ خطا: متغیر محیطی BOT_TOKEN تنظیم نشده است.');
   process.exit(1);
@@ -778,11 +781,29 @@ server.listen(PORT, '0.0.0.0', () => {
 });
 
 /* ---------- راه‌اندازی ربات ---------- */
-bot.launch({ dropPendingUpdates: true }).then(() => {
-  console.log('🤖 Bot launched');
-}).catch(err => {
-  console.error('Bot launch error:', err);
-});
+let launchAttempt = 0;
+let stopping = false;
 
-process.once('SIGINT', () => bot.stop('SIGINT'));
-process.once('SIGTERM', () => bot.stop('SIGTERM'));
+async function launchBot(){
+  launchAttempt++;
+  try {
+    await bot.launch({ dropPendingUpdates: true });
+    launchAttempt = 0;
+    console.log('🤖 Bot launched');
+  } catch(err) {
+    const delay = Math.min(30000, 1000 * Math.pow(2, launchAttempt - 1));
+    console.error(`Bot launch error (attempt ${launchAttempt}):`, err?.message || err);
+    if(!stopping) setTimeout(launchBot, delay);
+  }
+}
+
+launchBot();
+
+process.once('SIGINT', () => {
+  stopping = true;
+  bot.stop('SIGINT');
+});
+process.once('SIGTERM', () => {
+  stopping = true;
+  bot.stop('SIGTERM');
+});
